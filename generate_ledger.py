@@ -20,6 +20,7 @@ generate_ledger.py — 가상 회사의 1년치 분개장·시산표·사용자/
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import csv
+import math
 import random
 
 import config
@@ -92,11 +93,11 @@ EXPENSE_TEMPLATES = {
     "830": ["사무용품 구입", "프린터 토너 구입", "작업복 구입"],
     "831": ["세무 기장 수수료", "은행 송금 수수료", "소프트웨어 유지보수료", "법률 자문 수수료"],
 }
-EXPENSE_RANGES = {   # 계정별 정상 금액 범위 (공급가액)
-    "811": (80_000, 3_000_000), "812": (30_000, 1_500_000), "813": (100_000, 2_500_000),
-    "814": (50_000, 900_000), "817": (100_000, 6_000_000), "820": (300_000, 9_000_000),
-    "822": (50_000, 1_800_000), "826": (20_000, 800_000), "830": (20_000, 2_000_000),
-    "831": (50_000, 8_000_000),
+EXPENSE_RANGES = {   # 계정별 정상 금액 범위 (공급가액). 범위를 10배·100배로 잡아야 첫 자리 분포가 벤포드 법칙에 가까워진다
+    "811": (50_000, 5_000_000), "812": (30_000, 3_000_000), "813": (50_000, 5_000_000),
+    "814": (50_000, 500_000), "817": (100_000, 10_000_000), "820": (100_000, 10_000_000),
+    "822": (20_000, 2_000_000), "826": (20_000, 2_000_000), "830": (20_000, 2_000_000),
+    "831": (100_000, 10_000_000),
 }
 EXPENSE_COUNT = {"811": 220, "812": 200, "813": 120, "814": 24, "817": 20, "820": 60,
                  "822": 140, "826": 50, "830": 150, "831": 110}
@@ -151,8 +152,11 @@ def approver_for(amount):
 
 
 def won(rng, low, high, unit=10):
-    """현실적인 금액 (10원 단위). 라운드 금액이 우연히 너무 많이 나오지 않게 한다."""
-    return rng.randint(low // unit, high // unit) * unit
+    """현실적인 금액 (10원 단위).
+    균등분포(모든 금액이 같은 확률)로 뽑으면 첫 자리 숫자가 1~9에 고르게 퍼져 벤포드 법칙을 따르지 않는다.
+    실제 거래 금액은 대체로 벤포드 법칙(1로 시작하는 금액이 약 30%)을 따르므로, 로그 균등분포로 뽑는다."""
+    value = math.exp(rng.uniform(math.log(low), math.log(high)))
+    return max(low, min(high, int(value // unit) * unit))
 
 
 def business_days(start, end):
@@ -191,7 +195,7 @@ def normal_transactions(b, start, end, scale=1.0):
     for _ in range(n(1500)):
         d = rng.choice(days)
         cp = rng.choice(CUSTOMERS)
-        supply = won(rng, 1_000_000, 80_000_000, 100)
+        supply = won(rng, 1_000_000, 100_000_000, 100)
         tax = supply // 10
         vat["out"][quarter(d)] = vat["out"].get(quarter(d), 0) + tax
         b.add(d, b.batch_time(d), "U08", "", "자동",
@@ -207,7 +211,7 @@ def normal_transactions(b, start, end, scale=1.0):
     for _ in range(n(1100)):
         d = rng.choice(days)
         cp = rng.choice(SUPPLIERS)
-        supply = won(rng, 2_000_000, 60_000_000, 100)
+        supply = won(rng, 1_000_000, 100_000_000, 100)
         tax = supply // 10
         bucket(d)["purchase"] += supply
         vat["in"][quarter(d)] = vat["in"].get(quarter(d), 0) + tax
@@ -407,7 +411,7 @@ def plant_anomalies(b):
 
     e = b.add(date(2025, 8, 14), dt(2025, 8, 14, 10, 40), "U09", "U05", "수기",
               [("831", 18_000_000, 0), ("253", 0, 18_000_000)], "업무 대행 수수료")
-    b.plant(e, "퇴사자 ID 입력", "R16;R04", "", "6월 30일 퇴사자")
+    b.plant(e, "퇴사자 ID 입력", "R16", "", "6월 30일 퇴사자")
 
     e = b.add(date(2025, 12, 31), dt(2025, 12, 31, 18, 30), "U07", "U06", "수기",
               [("109", 120_000_000, 0), ("835", 0, 120_000_000)], "대손충당금 환입")
