@@ -16,7 +16,12 @@ import pandas as pd
 
 import config
 
-FOLDER = Path(__file__).resolve().parent / config.DATA_DIR
+ROOT = Path(__file__).resolve().parent
+
+
+def data_folder():
+    """지금 쓰는 데이터 폴더. 스크립트의 --data 옵션이 config.DATA_DIR 를 바꾸면 그 폴더를 쓴다."""
+    return ROOT / config.DATA_DIR
 
 LEDGER_COLUMNS = ["je_id", "line_no", "posting_date", "entry_datetime", "preparer_id", "approver_id",
                   "source", "account_code", "account_name", "debit", "credit", "counterparty_id", "description"]
@@ -24,7 +29,7 @@ LEDGER_COLUMNS = ["je_id", "line_no", "posting_date", "entry_datetime", "prepare
 
 def load_lines(path=None):
     """분개장 원본. 문자열로 읽은 뒤 필요한 열만 형 변환한다 (계정코드 앞자리 0 보존 등)."""
-    path = Path(path) if path else FOLDER / "ledger.csv"
+    path = Path(path) if path else data_folder() / "ledger.csv"
     if not path.exists():
         raise FileNotFoundError(f"{path} 가 없습니다. python generate_ledger.py 를 먼저 실행하세요.")
     df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
@@ -40,13 +45,13 @@ def load_lines(path=None):
 
 
 def load_trial_balance(path=None):
-    path = Path(path) if path else FOLDER / "trial_balance.csv"
+    path = Path(path) if path else data_folder() / "trial_balance.csv"
     df = pd.read_csv(path, dtype={"account_code": str}, encoding="utf-8-sig")
     return df
 
 
 def load_users(path=None):
-    path = Path(path) if path else FOLDER / "users.csv"
+    path = Path(path) if path else data_folder() / "users.csv"
     df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
     df["leave_date"] = pd.to_datetime(df["leave_date"], errors="coerce").dt.date
     df["hire_date"] = pd.to_datetime(df["hire_date"], errors="coerce").dt.date
@@ -54,7 +59,7 @@ def load_users(path=None):
 
 
 def load_counterparties(path=None):
-    path = Path(path) if path else FOLDER / "counterparties.csv"
+    path = Path(path) if path else data_folder() / "counterparties.csv"
     df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
     df["registered_date"] = pd.to_datetime(df["registered_date"], errors="coerce").dt.date
     return df

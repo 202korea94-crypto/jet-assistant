@@ -106,4 +106,11 @@ STANDALONE_RULES = {"R05", "R06", "R07", "R10", "R11", "R13", "R14",
 
 # ===== 데이터 생성 =====
 RANDOM_SEED = 2025                          # 같은 시드면 항상 같은 가상 데이터
-DATA_DIR = "data"
+DATA_DIR = "data"                           # 개발용 가상 데이터. 두 번째 데이터는 data_test (--data 옵션)
+
+# ===== AI 에이전트 (적요 검토·질의 문안) =====
+LLM_MODEL = "gpt-4.1-mini"
+NARRATIVE_BATCH_SIZE = 40                   # 한 번에 AI에 보내는 전표 수 (너무 크면 일부를 빠뜨리기 쉬움)
+NARRATIVE_SCOPE = "수기"                     # 적요 검토 대상: 수기 전표 (자동 전표 적요는 시스템이 만든 정형 문구)
+# AI 출력에 쓰면 안 되는 결론 단어 — 결론은 감사인이 내린다
+FORBIDDEN_WORDS = ("부정", "횡령", "분식", "배임", "사기", "허위", "조작")

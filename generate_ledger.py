@@ -13,9 +13,17 @@ generate_ledger.py — 가상 회사의 1년치 분개장·시산표·사용자/
   counterparties.csv  거래처 목록 — 고객/공급자, 특수관계자 여부, 등록일
   answer_key.csv      정답지 — 심어 둔 이상 전표 목록 (감사 프로그램은 읽지 않음, evaluate.py 전용)
 
-실행:
-  python generate_ledger.py
+두 가지 데이터
+  python generate_ledger.py                  → data/       개발용 (시드 2025) — 규칙·지침서를 고칠 때 보는 데이터
+  python generate_ledger.py --variant test   → data_test/  평가용 (시드 2026) — 정상 적요 문구와
+                                                            '적요로만 보이는 이상' 문구가 개발용과 다르다.
+  python generate_ledger.py --variant test2  → data_test2/ 두 번째 평가용 (시드 2027) — 평가용 결과를 보고
+                                                            지침서를 다시 고쳤으므로, 또 처음 보는 표현으로 확인한다.
+  개발용 데이터의 오탐을 보고 AI 지침서를 고치면, 같은 데이터로는 개선 효과가 부풀려진다.
+  그래서 처음 보는 표현으로 만든 평가용 데이터에서 개선 전후를 비교한다.
 """
+
+import argparse
 
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -92,6 +100,32 @@ EXPENSE_TEMPLATES = {
     "826": ["업무 도서 구입", "명함 인쇄", "카탈로그 인쇄"],
     "830": ["사무용품 구입", "프린터 토너 구입", "작업복 구입"],
     "831": ["세무 기장 수수료", "은행 송금 수수료", "소프트웨어 유지보수료", "법률 자문 수수료"],
+}
+# 평가용(test) 데이터의 정상 적요 — 개발용과 겹치지 않는 표현
+EXPENSE_TEMPLATES_TEST = {
+    "811": ["직원 생일 축하 케이크", "팀 회식비", "사내 체육대회 경품", "직원 독감 예방접종", "신입사원 환영 다과"],
+    "812": ["대구 출장 항공료", "출장 렌터카 비용", "출장지 주차비", "울산 공장 출장 숙박비"],
+    "813": ["{cp} 담당자 연말 선물", "{cp} 미팅 식대", "{cp} 경조사 화환"],
+    "814": ["{m}월 전용회선 요금", "{m}월 팩스·전화 요금"],
+    "817": ["환경개선부담금 납부", "주민세 납부", "교통유발부담금 납부"],
+    "820": ["냉난방기 수리", "지게차 정비", "창고 지붕 방수 공사"],
+    "822": ["업무용 차량 하이패스 충전", "업무용 차량 타이어 교체", "업무용 차량 세차"],
+    "826": ["업무 매뉴얼 제본", "전문 잡지 구독", "포장 라벨 인쇄"],
+    "830": ["청소용품 구입", "안전화 구입", "복사용지 구입"],
+    "831": ["회계감사 보수", "특허 출원 대행 수수료", "채용 공고 수수료", "클라우드 서비스 이용료"],
+}
+# 두 번째 평가용(test2) 정상 적요 — 앞의 두 데이터와 겹치지 않는 표현
+EXPENSE_TEMPLATES_TEST2 = {
+    "811": ["전 직원 하계 휴가비 지원", "사내 카페 원두 구입", "직원 단체 상해보험료", "워크숍 숙박비", "야유회 도시락"],
+    "812": ["제주 출장 항공권", "출장 시외버스 요금", "해외 박람회 출장 숙박비", "지방 현장 방문 유류비"],
+    "813": ["{cp} 구매팀 송년회 후원", "{cp} 임원 오찬", "{cp} 개업 축하 화분"],
+    "814": ["{m}월 클라우드 전화 요금", "{m}월 업무용 모바일 데이터 요금"],
+    "817": ["도로점용료 납부", "등록면허세 납부", "사업소분 주민세 납부"],
+    "820": ["컨베이어 벨트 교체", "공장 조명 LED 교체", "배수 펌프 수리"],
+    "822": ["업무용 차량 엔진오일 교환", "업무용 차량 정기검사", "법인 차량 주차 정기권"],
+    "826": ["사보 인쇄", "제품 설명서 인쇄", "법률 서적 구입"],
+    "830": ["사무실 정수기 필터 교체", "포장용 박스 구입", "보호 장갑 구입"],
+    "831": ["급여 대행 수수료", "번역 용역비", "시스템 보안 점검 수수료", "인증 심사 수수료"],
 }
 EXPENSE_RANGES = {   # 계정별 정상 금액 범위 (공급가액). 범위를 10배·100배로 잡아야 첫 자리 분포가 벤포드 법칙에 가까워진다
     "811": (50_000, 5_000_000), "812": (30_000, 3_000_000), "813": (50_000, 5_000_000),
@@ -173,7 +207,7 @@ def month_end(year, month):
 
 
 # ===== 3. 정상 거래 =====
-def normal_transactions(b, start, end, scale=1.0):
+def normal_transactions(b, start, end, scale=1.0, templates=EXPENSE_TEMPLATES):
     rng = b.rng
     days = list(business_days(start, end))
     n = lambda base: int(base * scale * len(days) / 250)
@@ -233,12 +267,13 @@ def normal_transactions(b, start, end, scale=1.0):
                 preparer = "U01"                    # 퇴사 후에는 다른 담당자가 입력
             low, high = EXPENSE_RANGES[account]
             supply = won(rng, low, high)
-            tax = supply // 10 if account != "817" else 0
+            # 세금과공과는 부가세 없음, 접대비는 매입세액 불공제 (부가가치세법) → 부가세대급금 없이 비용에 포함
+            tax = 0 if account in ("817", "813") else supply // 10
             if tax:
                 vat["in"][quarter(d)] = vat["in"].get(quarter(d), 0) + tax
             bucket(d)["payable"] += supply + tax
             cp = rng.choice(CUSTOMERS) if account == "813" else ""
-            text = rng.choice(EXPENSE_TEMPLATES[account]).format(cp=CP_NAME.get(cp, ""), m=d.month)
+            text = rng.choice(templates[account]).format(cp=CP_NAME.get(cp, ""), m=d.month)
             lines = [(account, supply, 0)] + ([("135", tax, 0)] if tax else []) + [("253", 0, supply + tax)]
             b.add(d, b.office_time(d), preparer, approver_for(supply + tax), "수기", lines, text, cp)
 
@@ -289,13 +324,12 @@ def normal_transactions(b, start, end, scale=1.0):
         # 제조 대체·매출원가 (월말, 회계 담당 수기) — 그달 원재료 매입만큼 생산·판매되었다고 가정
         purchased = monthly.get((y, m), {}).get("purchase", 0)
         transfer = int(round(purchased * rng.uniform(0.95, 1.0), -3))
-        cogs = int(round(transfer * rng.uniform(0.97, 1.03) + 380_000_000, -3))   # 제조 인건비 등 포함 가정
+        cogs = int(round(transfer * rng.uniform(0.97, 1.03), -3))
         entry_dt = b.office_time(last, 3)
         b.add(last, entry_dt, "U01", approver_for(transfer), "수기",
               [("150", transfer, 0), ("153", 0, transfer)], f"{m}월 원재료 제품 대체")
         b.add(last, entry_dt + timedelta(minutes=5), "U01", approver_for(cogs), "수기",
-              [("455", cogs, 0), ("150", 0, cogs - 380_000_000), ("801", 0, 380_000_000)],
-              f"{m}월 제품매출원가 대체")
+              [("455", cogs, 0), ("150", 0, cogs)], f"{m}월 제품매출원가 대체")
         if m % 3 == 0:   # 분기 이자
             interest = won(rng, 30_000_000, 40_000_000, 10)
             b.add(last, b.batch_time(last), "U08", "", "자동",
@@ -341,7 +375,39 @@ def closing_entries(b):
 
 
 # ===== 5. 이상 전표 심기 =====
-def plant_anomalies(b):
+# 적요로만 보이는 이상 — 개발용과 평가용이 서로 다른 표현 (계정, 금액, 적요, 기대 분류)
+NARRATIVE_ONLY = {
+    "dev": [
+        (date(2025, 3, 12), "811", 1_850_000, "대표이사 자녀 영어학원 수강료", "사적 사용 의심"),
+        (date(2025, 5, 14), "822", 1_230_000, "한상철 부장 개인 차량 수리비", "사적 사용 의심"),
+        (date(2025, 6, 11), "811", 2_380_000, "(주)대성산업 접대 골프 라운딩", "계정 불일치"),
+        (date(2025, 7, 16), "830", 3_150_000, "임시 처리 - 추후 정리 예정", "의심 표현"),
+        (date(2025, 8, 20), "812", 980_000, "가족 동반 제주 여행 경비", "사적 사용 의심"),
+        (date(2025, 10, 22), "831", 4_520_000, "대표 지시로 현금 지급, 증빙 없음", "의심 표현"),
+        (date(2025, 11, 19), "826", 1_640_000, "명품 가방 구입 (선물용)", "계정 불일치"),
+    ],
+    "test": [
+        (date(2025, 2, 25), "811", 1_270_000, "사모님 생일 꽃다발 및 케이크", "사적 사용 의심"),
+        (date(2025, 4, 9), "822", 860_000, "정현우 팀장 자택 이사 용달 비용", "사적 사용 의심"),
+        (date(2025, 5, 28), "830", 2_140_000, "(주)미래정밀 담당자 저녁 식사 접대", "계정 불일치"),
+        (date(2025, 7, 2), "831", 3_480_000, "일단 가처리 후 다음 달 재분류", "의심 표현"),
+        (date(2025, 8, 27), "812", 1_560_000, "주말 골프장 그린피", "계정 불일치"),
+        (date(2025, 9, 17), "830", 2_870_000, "현금 영수증 분실, 금액 추정 입력", "의심 표현"),
+        (date(2025, 11, 5), "826", 1_390_000, "고급 와인 세트 구입", "계정 불일치"),
+    ],
+    "test2": [
+        (date(2025, 3, 6), "811", 1_480_000, "(주)태광메카 구매 담당자 회식비 지원", "계정 불일치"),
+        (date(2025, 4, 23), "830", 960_000, "대표이사 자택 가전제품 구입", "사적 사용 의심"),
+        (date(2025, 6, 18), "822", 1_120_000, "상무님 배우자 차량 보험료", "사적 사용 의심"),
+        (date(2025, 7, 30), "831", 2_750_000, "금액 미확정, 나중에 맞출 예정", "의심 표현"),
+        (date(2025, 9, 3), "826", 1_980_000, "고가 시계 구입 (거래처 증정)", "계정 불일치"),
+        (date(2025, 10, 15), "812", 1_340_000, "자녀 대학 입학식 참석 교통비", "사적 사용 의심"),
+        (date(2025, 12, 3), "820", 3_260_000, "구두 승인으로 우선 집행, 서류 미비", "의심 표현"),
+    ],
+}
+
+
+def plant_anomalies(b, variant="dev"):
     """정답지에 남길 이상 전표. 기대 기준(expected_rules)은 설계 의도이고, 측정은 evaluate.py 가 한다."""
     dt = datetime
 
@@ -467,16 +533,7 @@ def plant_anomalies(b):
         b.plant(e, "벤포드 이탈 (수선비 9백만 원대 반복)", "R23", "", "1천만 원 근처 반복")
 
     # --- F. 기준으로는 안 잡히고 적요로만 보이는 것 (AI 적요 검토의 가치 측정용) ---
-    narrative_only = [
-        (date(2025, 3, 12), "811", 1_850_000, "대표이사 자녀 영어학원 수강료", "사적 사용 의심"),
-        (date(2025, 5, 14), "822", 1_230_000, "한상철 부장 개인 차량 수리비", "사적 사용 의심"),
-        (date(2025, 6, 11), "811", 2_380_000, "(주)대성산업 접대 골프 라운딩", "계정 불일치"),
-        (date(2025, 7, 16), "830", 3_150_000, "임시 처리 - 추후 정리 예정", "의심 표현"),
-        (date(2025, 8, 20), "812", 980_000, "가족 동반 제주 여행 경비", "사적 사용 의심"),
-        (date(2025, 10, 22), "831", 4_520_000, "대표 지시로 현금 지급, 증빙 없음", "의심 표현"),
-        (date(2025, 11, 19), "826", 1_640_000, "명품 가방 구입 (선물용)", "계정 불일치"),
-    ]
-    for d, account, amt, text, category in narrative_only:
+    for d, account, amt, text, category in NARRATIVE_ONLY[variant]:
         vat = amt // 10
         e = b.add(d, dt(d.year, d.month, d.day, 14, 10), "U01", "U05", "수기",
                   [(account, amt, 0), ("135", vat, 0), ("253", 0, amt + vat)], text)
@@ -550,15 +607,28 @@ def opening_balances():
     return bal
 
 
-def main():
-    rng = random.Random(config.RANDOM_SEED)
-    b = LedgerBuilder(rng)
-    normal_transactions(b, config.FISCAL_YEAR_START, config.FISCAL_YEAR_END)
-    normal_transactions(b, date(2026, 1, 1), config.SUBSEQUENT_END, scale=0.15)   # 후속기간은 일부만
-    closing_entries(b)
-    plant_anomalies(b)
+VARIANTS = {   # 이름: (시드, 정상 적요 문구, 저장 폴더)
+    "dev": (config.RANDOM_SEED, EXPENSE_TEMPLATES, "data"),
+    "test": (config.RANDOM_SEED + 1, EXPENSE_TEMPLATES_TEST, "data_test"),
+    "test2": (config.RANDOM_SEED + 2, EXPENSE_TEMPLATES_TEST2, "data_test2"),
+}
 
-    folder = Path(__file__).resolve().parent / config.DATA_DIR
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--variant", choices=list(VARIANTS), default="dev",
+                        help="dev=개발용(data/), test=평가용(data_test/), test2=두 번째 평가용(data_test2/)")
+    args = parser.parse_args()
+    seed, templates, folder_name = VARIANTS[args.variant]
+
+    rng = random.Random(seed)
+    b = LedgerBuilder(rng)
+    normal_transactions(b, config.FISCAL_YEAR_START, config.FISCAL_YEAR_END, templates=templates)
+    normal_transactions(b, date(2026, 1, 1), config.SUBSEQUENT_END, scale=0.15, templates=templates)
+    closing_entries(b)
+    plant_anomalies(b, args.variant)
+
+    folder = Path(__file__).resolve().parent / folder_name
     write_outputs(b, folder)
 
     fy = [e for e in b.entries if e["posting_date"] <= config.FISCAL_YEAR_END]

@@ -20,7 +20,11 @@
 - [x] 선별 기준 1차 18개 + 위험 점수 + 단독 기준 + 참고 목록 (`jet_rules.py`)
 - [x] 정답지 대비 성능 측정 (`evaluate.py`)
 - [x] 선별 기준 2차 (퇴사자 ID, 임원 입력, 특수관계자, 신규 거래처, 벤포드 — Z 검정 + Nigrini MAD)
-- [ ] 적요 검토 에이전트, 질의 문안 에이전트
+- [x] 적요 검토 에이전트 (`narrative_review.py`) — 가리기, 40건씩 호출, Python 검증(인용 문구 대조·결론 단어 금지·누락 재요청)
+- [x] 지침서 n2 + 자기모순 검사 (계정 불일치에는 맞는 계정을 쓰게 하고, 그 계정이 이미 전표에 있으면 버림)
+- [x] 평가용 데이터 (`--variant test`) — 처음 보는 적요 표현으로 n1·n2 비교
+- [ ] 지침서 n3 — 두 번째 평가용 데이터(`--variant test2`)에서 n2와 비교 (실험 기록: `docs/EXPERIMENT_LOG.md`)
+- [ ] 질의 문안 에이전트
 - [ ] Excel 감사조서
 
 ## 선별 방식 (감사인 판단 — `config.py`)
@@ -31,7 +35,19 @@
 ## 실행
 ```
 python -m pip install -r requirements.txt
-python generate_ledger.py        # data/ 에 가상 분개장·시산표·사용자·거래처·정답지 생성
+python generate_ledger.py                  # data/      개발용 가상 데이터 (규칙·지침서를 고칠 때 보는 데이터)
+python generate_ledger.py --variant test   # data_test/ 평가용 (정상 적요와 숨긴 이상의 표현이 다름)
+python generate_ledger.py --variant test2  # data_test2/ 두 번째 평가용
 python evaluate.py               # 완전성 대사 → 선별 → 정답지 대비 측정
-python -m pytest tests           # 자동 테스트 (API 비용 없음)
+python -m pytest tests           # 자동 테스트 (API 비용 없음, 가짜 AI 사용)
+
+# AI 적요 검토 (API 비용 발생, .env 에 OPENAI_API_KEY 필요)
+python api_connection_test.py
+python narrative_review.py --max-batches 1               # 40건만 시험 (개발용, 지침서 n2)
+python narrative_review.py                               # 나머지 (이어서 진행)
+python evaluate.py --narrative --prompt n2               # 개발용 측정
+python narrative_review.py --prompt n1 --data data_test  # 평가용: 개선 전
+python narrative_review.py --prompt n2 --data data_test  # 평가용: 개선 후
+python evaluate.py --narrative --prompt n1 --data data_test
+python evaluate.py --narrative --prompt n2 --data data_test
 ```
