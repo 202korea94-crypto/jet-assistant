@@ -42,3 +42,16 @@ def keyword_answer(payload):
             results.append({"entry_id": p["entry_id"], "category": "정상", "quote": "", "reason": "",
                             "confidence": "high"})
     return {"results": results}
+
+
+def good_inquiry_answer(payload):
+    """질의 문안 '모범 답안': 기준을 모두 다루고 숫자는 자리표시자로."""
+    out = []
+    for p in payload:
+        covers = list(p["criteria"]) + (["적요 검토"] if p["narrative_flag"] else [])
+        q = "{전표번호} 전표({금액}, 전기일 {전기일})의 거래 내용과 승인 경위를 설명해 주시기 바랍니다."
+        if not re.sub(r"\[(거래처|인물)\]", "", p["description"]).strip():
+            q += " 거래 내용을 설명해 주시기 바랍니다."
+        out.append({"entry_id": p["entry_id"], "question": q, "requested_evidence": ["품의서·승인 문서"],
+                    "covers": covers})
+    return {"inquiries": out}

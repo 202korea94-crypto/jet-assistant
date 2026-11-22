@@ -23,8 +23,8 @@
 - [x] 적요 검토 에이전트 (`narrative_review.py`) — 가리기, 40건씩 호출, Python 검증(인용 문구 대조·결론 단어 금지·누락 재요청)
 - [x] 지침서 n2 + 자기모순 검사 (계정 불일치에는 맞는 계정을 쓰게 하고, 그 계정이 이미 전표에 있으면 버림)
 - [x] 평가용 데이터 (`--variant test`) — 처음 보는 적요 표현으로 n1·n2 비교
-- [ ] 지침서 n3 — 두 번째 평가용 데이터(`--variant test2`)에서 n2와 비교 (실험 기록: `docs/EXPERIMENT_LOG.md`)
-- [ ] 질의 문안 에이전트
+- [x] 지침서 n3 — 두 번째 평가용 데이터에서 숨긴 이상 7/7, 오탐 5건 / 정상 1,105건 (n2: 6/7, 5건) — `docs/EXPERIMENT_LOG.md`
+- [x] 질의 문안 에이전트 (`inquiry_drafter.py`) — AI는 문장만, 숫자는 Python이 채움 (자리표시자 밖 숫자·기준 누락·단정 표현 차단)
 - [ ] Excel 감사조서
 
 ## 선별 방식 (감사인 판단 — `config.py`)
@@ -50,4 +50,8 @@ python narrative_review.py --prompt n1 --data data_test  # 평가용: 개선 전
 python narrative_review.py --prompt n2 --data data_test  # 평가용: 개선 후
 python evaluate.py --narrative --prompt n1 --data data_test
 python evaluate.py --narrative --prompt n2 --data data_test
+
+# 질의 문안 (API 비용 발생) — 선별 전표 + 적요 의심 전표
+python inquiry_drafter.py --data data_test2 --max-batches 1
+python inquiry_drafter.py --data data_test2
 ```
