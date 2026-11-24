@@ -106,3 +106,61 @@ def test_blank_description_accepts_paraphrase():
     sent = {**SENT, "description": "", "narrative_flag": None}
     q = "{전표번호} 전표는 적요가 비어 있습니다. 거래 내용을 자세히 설명해 주시고 승인 절차도 알려 주시기 바랍니다."
     assert Q.validate(item(question=q, covers=["결산일 이후 입력", "라운드 금액"]), sent, "q2")[0]
+
+
+# ----- q3: 기준 이름 대신 '물어볼 사실'만 보냄 -----
+from jet_rules import RULE_NAMES, FIRST_BATCH
+
+
+def test_every_scored_rule_has_a_topic():
+    scored = {r for r, w in config.RULE_WEIGHTS.items() if w > 0}
+    assert scored <= set(config.RULE_TOPICS), sorted(scored - set(config.RULE_TOPICS))
+    assert set(config.NARRATIVE_TOPICS) == {"계정 불일치", "사적 사용 의심", "성격 불명확", "의심 표현"}
+
+
+def test_topics_merge_rules_so_ai_cannot_tell_which():
+    # 드문 사용자(R07)와 임원 입력(R17)은 같은 사실로 합쳐진다
+    assert Q.to_topics(["R07", "R17", "R04"], None) == ["입력한 담당자와 입력하게 된 경위", "금액을 산정한 근거"]
+    assert Q.to_topics([], {"category": "사적 사용 의심", "reason": "x"}) == ["지출의 목적과 회사 비용으로 처리한 사유"]
+    assert Q.to_topics([], None) == ["거래 내용"]
+
+
+def test_topics_never_contain_rule_names_or_judgments():
+    words = list(RULE_NAMES.values()) + ["의심", "불일치", "불명확"]
+    texts = list(config.RULE_TOPICS.values()) + list(config.NARRATIVE_TOPICS.values())
+    leaked = [(t, w) for t in texts for w in words if w in t]
+    assert not leaked, leaked
+    assert not any(Q.leaked_words(t) for t in texts)
+
+
+def test_q3_payload_has_no_criteria_or_narrative_judgment():
+    from tests.helpers import make_lines
+    from masking import Masker
+    lines = make_lines([dict(je="JE1", lines=[("830", 100, 0), ("253", 0, 100)], desc="대표이사 자택 가전제품 구입")])
+    targets = pd.DataFrame([{"je_id": "JE1", "description": "대표이사 자택 가전제품 구입",
+                             "criteria": ["입력이 드문 사용자"], "topics": ["입력한 담당자와 입력하게 된 경위"]}])
+    flags = {"JE1": {"category": "사적 사용 의심", "reason": "대표이사 개인 용도 의심"}}
+    payload, _ = Q.build_payload(targets, lines, Masker(), flags, "q3")
+    p = payload[0]
+    assert set(p) == {"entry_id", "topics", "lines", "description"}
+    assert "드문" not in str(payload) and "의심" not in str(payload)
+
+
+def test_q3_validation_checks_topics():
+    sent = {"entry_id": "JE1", "topics": ["금액을 산정한 근거", "승인 절차와 승인한 사람"], "lines": [],
+            "description": "시스템 구축 용역비"}
+    good = {"entry_id": "JE1", "question": "{전표번호} 건의 금액 산정 근거와 승인하신 분, 승인 절차를 알려 주시기 바랍니다.",
+            "requested_evidence": ["품의서·승인 문서"], "covers": sent["topics"]}
+    assert Q.validate(good, sent, "q3")[0]
+    partial = {**good, "covers": ["금액을 산정한 근거"]}
+    ok, note = Q.validate(partial, sent, "q3")
+    assert not ok and "다루지 않은 사실" in note
+
+
+@pytest.mark.parametrize("question", [
+    "{전표번호} 건은 담당자가 드문 분께서 처리하셨는데 경위를 알려 주십시오.",
+    "{전표번호} 건은 임원 직접 입력하신 건으로 경위를 알려 주십시오.",
+    "{전표번호} 건은 기말에 집중된 고액 거래입니다. 내용을 알려 주십시오.",
+])
+def test_paraphrased_leaks_from_q2_are_now_caught(question):
+    assert Q.leaked_words(question)

@@ -6,6 +6,12 @@ inquiry_drafter.py — 질의 문안 에이전트 [LLM 호출 + PY 검증·채�
   - AI 적요 검토에서 의심으로 분류된 전표 (output/narrative_<지침서>_<데이터>.csv, 검증 통과분)
   참고 목록(약한 기준 하나만)은 감사인이 먼저 훑어본 뒤 필요한 것만 질의하므로 여기서는 만들지 않는다.
 
+q3 부터: AI 에는 선별 기준 이름과 적요 검토 판단을 보내지 않는다
+  Python 이 기준을 '회사에 물어볼 사실'(config.RULE_TOPICS)로 바꿔 topics 로 보낸다.
+  "입력이 드문 사용자"와 "임원 직접 입력"은 둘 다 "입력한 담당자와 입력하게 된 경위"가 되므로,
+  AI 는 어떤 기준이었는지 알 수 없고, 따라서 질문에 드러낼 수도 없다.
+  기준과 사실의 연결은 결과 파일(criteria, topics 열)에 남겨 조서에 쓴다.
+
 원칙: AI 는 문장만 쓰고, 숫자는 Python 이 채운다
   AI 에게는 금액·날짜·전표번호를 주지 않고 자리표시자({전표번호} {금액} {전기일} {입력일})로 쓰게 한다.
   Python 이 검사를 통과한 질문에만 실제 값을 채운다 → AI 가 금액을 지어내거나 다른 전표 번호를 쓸 수 없다.
@@ -38,7 +44,8 @@ from jet_rules import apply_rules, RULE_NAMES
 from ledger_data import load_lines, load_users, load_counterparties, to_entries
 from masking import Masker
 from narrative_review import result_path as narrative_result_path, is_blank
-from prompts import INQUIRY_PROMPTS, DEFAULT_INQUIRY_PROMPT, DEFAULT_NARRATIVE_PROMPT, REQUIRES_LEAK_CHECK
+from prompts import (INQUIRY_PROMPTS, DEFAULT_INQUIRY_PROMPT, DEFAULT_NARRATIVE_PROMPT, REQUIRES_LEAK_CHECK,
+                     TOPIC_PROMPTS)
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "output"
@@ -46,7 +53,7 @@ load_dotenv(ROOT / ".env")
 
 NARRATIVE_LABEL = "적요 검토"
 BLANK_SENTENCE = "거래 내용을 설명해 주시기 바랍니다"   # 지침서가 요구하는 문장 (검사는 핵심어로)
-RESULT_COLUMNS = ["je_id", "criteria", "narrative_category", "status", "question", "question_filled",
+RESULT_COLUMNS = ["je_id", "criteria", "narrative_category", "topics", "status", "question", "question_filled",
                   "requested_evidence", "covers", "check_note", "prompt", "model", "drafted_at"]
 
 
@@ -69,24 +76,36 @@ def inquiry_targets(result, flags):
     """선별 전표 + 적요 의심 전표. 반환: 대상 DataFrame (criteria 열 추가)."""
     targets = result[result["selected"] | result["je_id"].isin(set(flags))].copy()
     targets["criteria"] = targets["scored_rules"].map(lambda rs: [RULE_NAMES[r] for r in rs])
+    targets["topics"] = [to_topics(rs, flags.get(je)) for rs, je in zip(targets["scored_rules"], targets["je_id"])]
     return targets
 
 
-def build_payload(targets, lines, masker, flags):
+def to_topics(rule_codes, narrative_flag):
+    """선별 기준·적요 검토 결과 → 회사에 물어볼 사실 목록 (중복 제거, 순서 유지)."""
+    topics = [config.RULE_TOPICS[r] for r in rule_codes if r in config.RULE_TOPICS]
+    if narrative_flag:
+        topics.append(config.NARRATIVE_TOPICS.get(narrative_flag["category"], "거래 내용"))
+    return list(dict.fromkeys(topics)) or ["거래 내용"]
+
+
+def build_payload(targets, lines, masker, flags, prompt_name="q1"):
+    """q1·q2: 기준 이름과 적요 검토 결과를 보냄 / q3: 물어볼 사실(topics)만 보냄."""
     line_map = lines.groupby("je_id")
     payload, masked = [], {}
     for _, t in targets.iterrows():
         g = line_map.get_group(t["je_id"])
         text, _ = masker.mask(t["description"])
         masked[t["je_id"]] = text
-        payload.append({
-            "entry_id": t["je_id"],
-            "criteria": t["criteria"],
-            "narrative_flag": flags.get(t["je_id"]),
-            "lines": [{"account_name": r["account_name"], "side": "차변" if r["debit"] > 0 else "대변"}
-                      for _, r in g.iterrows()],
-            "description": text,
-        })
+        item = {"entry_id": t["je_id"]}
+        if prompt_name in TOPIC_PROMPTS:
+            item["topics"] = t["topics"]
+        else:
+            item["criteria"] = t["criteria"]
+            item["narrative_flag"] = flags.get(t["je_id"])
+        item["lines"] = [{"account_name": r["account_name"], "side": "차변" if r["debit"] > 0 else "대변"}
+                         for _, r in g.iterrows()]
+        item["description"] = text
+        payload.append(item)
     return payload, masked
 
 
@@ -142,11 +161,16 @@ def validate(item, sent, prompt_name="q1"):
         return False, f"감사 절차를 드러내는 표현: {leaked_words(question)}"
     if not isinstance(evidence, list) or not evidence or not set(evidence) <= set(config.EVIDENCE_TYPES):
         return False, f"요청 증빙이 목록 밖이거나 없음: {evidence}"
-    missing = set(sent["criteria"]) - covers
-    if missing:
-        return False, f"다루지 않은 기준: {sorted(missing)}"
-    if sent["narrative_flag"] and NARRATIVE_LABEL not in covers:
-        return False, "적요 검토 결과를 다루지 않음"
+    if "topics" in sent:                               # q3: 보낸 사실을 모두 다뤘나
+        missing = set(sent["topics"]) - covers
+        if missing:
+            return False, f"다루지 않은 사실: {sorted(missing)}"
+    else:                                              # q1·q2: 걸린 기준을 모두 다뤘나
+        missing = set(sent["criteria"]) - covers
+        if missing:
+            return False, f"다루지 않은 기준: {sorted(missing)}"
+        if sent["narrative_flag"] and NARRATIVE_LABEL not in covers:
+            return False, "적요 검토 결과를 다루지 않음"
     # 문장 그대로가 아니라 핵심어로 확인 (q1 실행에서 "거래 내용을 자세히 설명해 주시고"가 막혔던 문제)
     if is_blank(sent["description"]) and not ("거래 내용" in question and "설명" in question):
         return False, "적요가 없는데 거래 내용 설명 요청이 없음"
@@ -212,7 +236,7 @@ def run(prompt_name=DEFAULT_INQUIRY_PROMPT, narrative_prompt=DEFAULT_NARRATIVE_P
     for n, batch in enumerate(batches, 1):
         if max_batches is not None and n > max_batches:
             break
-        payload, _ = build_payload(batch, lines, masker, flags)
+        payload, _ = build_payload(batch, lines, masker, flags, prompt_name)
         try:
             results, missing, log = draft_batch(payload, prompt_name, client)
             if missing:
@@ -233,6 +257,7 @@ def run(prompt_name=DEFAULT_INQUIRY_PROMPT, narrative_prompt=DEFAULT_NARRATIVE_P
             r = results[t["je_id"]]
             rows.append({"je_id": t["je_id"], "criteria": " / ".join(t["criteria"]),
                          "narrative_category": (flags.get(t["je_id"]) or {}).get("category", ""),
+                         "topics": " / ".join(t["topics"]),
                          "status": r["status"], "question": r["question"],
                          "question_filled": fill(r["question"], t) if r["status"] == "초안" else "",
                          "requested_evidence": ", ".join(r["requested_evidence"]) if isinstance(r["requested_evidence"], list) else "",
