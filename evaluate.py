@@ -10,6 +10,7 @@ evaluate.py — 선별 결과를 정답지(심어 둔 이상 전표)와 비교�
   python evaluate.py               ← 선별 기준 측정
   python evaluate.py --narrative --prompt n2                  ← 개발용 데이터, AI 적요 검토(n2)까지
   python evaluate.py --narrative --prompt n1 --data data_test ← 평가용 데이터
+  python evaluate.py --data data_test2 --inquiry q2           ← 질의 문안 측정
 """
 
 import argparse
@@ -99,9 +100,26 @@ def evaluate_narrative(result, answer_key, narrative_path):
           f"{int(answer_key['je_id'].isin(listed).sum())}/{len(answer_key)}")
 
 
+def evaluate_inquiries(path):
+    """질의 문안 결과 측정: 초안/직접 작성 필요 건수, 감사 절차를 드러내는 표현이 들어간 초안 수."""
+    from inquiry_drafter import leaked_words
+    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    drafts = df[df["status"] == "초안"]
+    leaks = drafts["question"].map(leaked_words)
+    print(f"\n[질의 문안] {path.name} — 대상 {len(df)}건")
+    print(f"  초안 {len(drafts)}건 / 직접 작성 필요 {len(df) - len(drafts)}건")
+    for note, n in df.loc[df["status"] != "초안", "check_note"].value_counts().items():
+        print(f"    - {note}: {n}건")
+    print(f"  초안 중 감사 절차를 드러내는 표현이 있는 것: {int(leaks.map(bool).sum())}건")
+    words = pd.Series([w for ws in leaks for w in ws]).value_counts()
+    if len(words):
+        print("    표현별:", ", ".join(f"{w} {n}" for w, n in words.items()))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrative", action="store_true", help="AI 적요 검토 결과까지 측정")
+    parser.add_argument("--inquiry", default=None, help="질의 문안 결과 측정 (지침서 버전, 예: q2)")
     parser.add_argument("--prompt", default="n3", help="적요 검토 지침서 버전 (결과 파일 이름)")
     parser.add_argument("--data", default=config.DATA_DIR, help="데이터 폴더: data(개발용) | data_test | data_test2(평가용)")
     args = parser.parse_args()
@@ -160,6 +178,14 @@ def main():
             print(f"\n{path.name} 이 없습니다. python narrative_review.py 를 먼저 실행하세요.")
         else:
             evaluate_narrative(result, answer_key, path)
+
+    if args.inquiry:
+        from inquiry_drafter import result_path as inquiry_path
+        path = inquiry_path(args.inquiry)
+        if not path.exists():
+            print(f"\n{path.name} 이 없습니다. python inquiry_drafter.py 를 먼저 실행하세요.")
+        else:
+            evaluate_inquiries(path)
 
 
 if __name__ == "__main__":

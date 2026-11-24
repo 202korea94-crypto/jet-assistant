@@ -10,6 +10,7 @@ __pycache__/
 # 실제 감사에서는 고객 데이터이므로 저장소에 올리지 않는 습관을 들인다
 data/
 data_test/
+data_test2/
 output/
 *.xlsx
 *.db

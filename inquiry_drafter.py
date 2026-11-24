@@ -16,6 +16,7 @@ Python 검사 (통과 못 하면 "직접 작성 필요")
   - 자리표시자 밖에 숫자가 없나 (적요에 원래 있던 숫자의 인용은 허용), 모르는 자리표시자가 없나, {전표번호} 가 있나
   - 요청 증빙이 정해진 목록 안에 있나
   - 단정하는 말(부정·위반 등)이 없나
+  - (q2~) 선별 기준·감사 절차를 드러내는 말("선별", "라운드", "승인 한도" 등)이 없나
 
 실행 (API 비용 발생):
   python inquiry_drafter.py --max-batches 1
@@ -37,14 +38,14 @@ from jet_rules import apply_rules, RULE_NAMES
 from ledger_data import load_lines, load_users, load_counterparties, to_entries
 from masking import Masker
 from narrative_review import result_path as narrative_result_path, is_blank
-from prompts import INQUIRY_PROMPTS, DEFAULT_INQUIRY_PROMPT, DEFAULT_NARRATIVE_PROMPT
+from prompts import INQUIRY_PROMPTS, DEFAULT_INQUIRY_PROMPT, DEFAULT_NARRATIVE_PROMPT, REQUIRES_LEAK_CHECK
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "output"
 load_dotenv(ROOT / ".env")
 
 NARRATIVE_LABEL = "적요 검토"
-BLANK_SENTENCE = "거래 내용을 설명해 주시기 바랍니다"
+BLANK_SENTENCE = "거래 내용을 설명해 주시기 바랍니다"   # 지침서가 요구하는 문장 (검사는 핵심어로)
 RESULT_COLUMNS = ["je_id", "criteria", "narrative_category", "status", "question", "question_filled",
                   "requested_evidence", "covers", "check_note", "prompt", "model", "drafted_at"]
 
@@ -111,7 +112,12 @@ def call_llm(payload, prompt_name, client=None):
 
 
 # ===== Python 검사 =====
-def validate(item, sent):
+def leaked_words(question):
+    """질문에 들어 있는, 감사 절차를 드러내는 표현 목록."""
+    return [w for w in config.INQUIRY_LEAK_WORDS if w in question]
+
+
+def validate(item, sent, prompt_name="q1"):
     """질의 한 건 검사. sent: 보낸 payload 항목. 반환: (통과 여부, 메모)."""
     question = (item.get("question") or "").strip()
     evidence = item.get("requested_evidence") or []
@@ -132,6 +138,8 @@ def validate(item, sent):
         return False, f"자리표시자 밖에 숫자가 있음 (금액·날짜를 직접 씀): {invented}"
     if any(w in question for w in config.INQUIRY_FORBIDDEN_WORDS):
         return False, "단정하는 말 사용"
+    if prompt_name in REQUIRES_LEAK_CHECK and leaked_words(question):
+        return False, f"감사 절차를 드러내는 표현: {leaked_words(question)}"
     if not isinstance(evidence, list) or not evidence or not set(evidence) <= set(config.EVIDENCE_TYPES):
         return False, f"요청 증빙이 목록 밖이거나 없음: {evidence}"
     missing = set(sent["criteria"]) - covers
@@ -139,7 +147,8 @@ def validate(item, sent):
         return False, f"다루지 않은 기준: {sorted(missing)}"
     if sent["narrative_flag"] and NARRATIVE_LABEL not in covers:
         return False, "적요 검토 결과를 다루지 않음"
-    if is_blank(sent["description"]) and BLANK_SENTENCE not in question:
+    # 문장 그대로가 아니라 핵심어로 확인 (q1 실행에서 "거래 내용을 자세히 설명해 주시고"가 막혔던 문제)
+    if is_blank(sent["description"]) and not ("거래 내용" in question and "설명" in question):
         return False, "적요가 없는데 거래 내용 설명 요청이 없음"
     return True, ""
 
@@ -165,7 +174,7 @@ def draft_batch(payload, prompt_name, client=None):
         if je in results:
             twice.add(je)
             continue
-        ok, note = validate(item, sent[je])
+        ok, note = validate(item, sent[je], prompt_name)
         results[je] = {"status": "초안" if ok else "직접 작성 필요", "question": item.get("question", "") or "",
                        "requested_evidence": item.get("requested_evidence") or [],
                        "covers": item.get("covers") or [], "check_note": note}

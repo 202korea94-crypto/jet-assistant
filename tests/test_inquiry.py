@@ -75,3 +75,34 @@ def test_run_end_to_end_with_fake_ai(tmp_path, monkeypatch):
     assert len(df) > 0 and (df["status"] == "초안").all()
     assert not df["question_filled"].str.contains(r"\{").any()           # 자리표시자가 모두 채워짐
     assert df.apply(lambda r: r["je_id"] in r["question_filled"], axis=1).all()
+
+
+# ----- q2: 감사 절차 비공개 -----
+@pytest.mark.parametrize("question", [
+    "{전표번호} 전표는 라운드 금액으로 처리되었는데 금액 산정 근거를 알려 주십시오.",
+    "{전표번호} 전표는 승인 한도 바로 아래 금액이므로 승인 경위를 설명해 주십시오.",
+    "{전표번호} 전표가 선별되어 확인을 요청드립니다. 거래 내용을 알려 주십시오.",
+    "{전표번호} 전표는 사적 사용이 의심되어 문의드립니다.",
+])
+def test_q2_rejects_questions_revealing_procedure(question):
+    ok, note = Q.validate(item(question=question), SENT, "q2")
+    assert not ok and "감사 절차" in note
+
+
+def test_q2_accepts_factual_question():
+    q = ("{전표번호} 전표({금액})를 {입력일}에 입력하신 사유와 금액 산정 근거, 승인하신 분을 알려 주시기 바랍니다. "
+         "적요의 '12월 매출 조정' 내용도 설명해 주시기 바랍니다.")
+    ok, note = Q.validate(item(question=q), SENT, "q2")
+    assert ok, note
+
+
+def test_q1_does_not_apply_leak_check():
+    q = "{전표번호} 전표는 라운드 금액으로 처리되었는데 금액 산정 근거를 알려 주십시오."
+    assert Q.validate(item(question=q), SENT, "q1")[0]
+
+
+def test_blank_description_accepts_paraphrase():
+    # q1 실행에서 막혔던 표현: "거래 내용을 자세히 설명해 주시고"
+    sent = {**SENT, "description": "", "narrative_flag": None}
+    q = "{전표번호} 전표는 적요가 비어 있습니다. 거래 내용을 자세히 설명해 주시고 승인 절차도 알려 주시기 바랍니다."
+    assert Q.validate(item(question=q, covers=["결산일 이후 입력", "라운드 금액"]), sent, "q2")[0]
