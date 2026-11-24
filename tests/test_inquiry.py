@@ -164,3 +164,14 @@ def test_q3_validation_checks_topics():
 ])
 def test_paraphrased_leaks_from_q2_are_now_caught(question):
     assert Q.leaked_words(question)
+
+
+def test_to_topics_merges_overlapping_topics():
+    """q3 실험에서 발견: 같은 뜻의 주제가 두 번 들어가 질문이 중복됨."""
+    from inquiry_drafter import to_topics
+    # 시점 기준 R01·R02는 같은 주제 하나로
+    assert to_topics(["R01", "R02"], None) == ["입력·처리 시점과 그 시점에 처리한 사유"]
+    # "거래 내용"(R09)은 계정 주제(R06)에 포함되므로 빠짐
+    assert to_topics(["R06", "R09"], None) == ["이 계정으로 처리한 사유와 거래 내용"]
+    # 아무 기준이 없어도 기본 주제는 남음
+    assert to_topics([], None) == ["거래 내용"]

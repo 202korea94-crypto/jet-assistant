@@ -25,6 +25,7 @@
 - [x] 평가용 데이터 (`--variant test`) — 처음 보는 적요 표현으로 n1·n2 비교
 - [x] 지침서 n3 — 두 번째 평가용 데이터에서 숨긴 이상 7/7, 오탐 5건 / 정상 1,105건 (n2: 6/7, 5건) — `docs/EXPERIMENT_LOG.md`
 - [x] 질의 문안 에이전트 (`inquiry_drafter.py`) — AI는 문장만, 숫자는 Python이 채움 (자리표시자 밖 숫자·기준 누락·단정 표현 차단)
+- [x] 질의 문안 q3 — 선별 기준 이름 대신 "물어볼 사실"만 AI에 보내 감사 절차 노출 30건(q1) → 14건(q2) → 0건(q3) — `docs/EXPERIMENT_LOG.md` 5장
 - [ ] Excel 감사조서
 
 ## 선별 방식 (감사인 판단 — `config.py`)
@@ -52,6 +53,7 @@ python evaluate.py --narrative --prompt n1 --data data_test
 python evaluate.py --narrative --prompt n2 --data data_test
 
 # 질의 문안 (API 비용 발생) — 선별 전표 + 적요 의심 전표
-python inquiry_drafter.py --data data_test2 --max-batches 1
+python inquiry_drafter.py --data data_test2 --max-batches 1   # 기본 지침서 q3
 python inquiry_drafter.py --data data_test2
+python evaluate.py --data data_test2 --inquiry q3            # 초안 수·노출 표현 수
 ```

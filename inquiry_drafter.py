@@ -85,7 +85,11 @@ def to_topics(rule_codes, narrative_flag):
     topics = [config.RULE_TOPICS[r] for r in rule_codes if r in config.RULE_TOPICS]
     if narrative_flag:
         topics.append(config.NARRATIVE_TOPICS.get(narrative_flag["category"], "거래 내용"))
-    return list(dict.fromkeys(topics)) or ["거래 내용"]
+    topics = list(dict.fromkeys(topics))
+    # 다른 주제 안에 이미 들어 있는 주제는 뺀다
+    # 예: "거래 내용"은 "이 계정으로 처리한 사유와 거래 내용"에 포함 → 질문에 같은 말이 두 번 나오는 것 방지
+    topics = [t for t in topics if not any(t != o and t in o for o in topics)]
+    return topics or ["거래 내용"]
 
 
 def build_payload(targets, lines, masker, flags, prompt_name="q1"):
