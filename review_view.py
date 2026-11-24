@@ -36,6 +36,102 @@ AUDITOR_INPUT_COLS = ["검토 결과", "수정 문안", "회사 회신", "감사
 REVIEW_CHOICES = ("발송", "수정 후 발송", "보류")                      # 검토 결과 선택지
 CONCLUSION_CHOICES = ("이상 없음", "추가 절차 필요", "수정 사항 있음")  # 감사인 결론 선택지
 
+# ===== 처음 보는 사람을 위한 설명 (화면 펼침 상자·조서 '0 읽는 법' 시트가 같은 문구를 씀) =====
+GUIDE = {
+    "overview": (
+        "이 프로그램이 하는 일",
+        "회사의 1년치 전표(약 6천 건)에서 감사인이 회사에 물어봐야 할 전표만 골라 보여 줍니다.\n"
+        "- **고르는 일은 Python 규칙**이 합니다. 같은 데이터로 다시 돌리면 항상 같은 결과가 나옵니다 (재수행 가능).\n"
+        "- **AI는 두 가지만** 돕습니다: 적요(전표 설명)를 읽고 이상한 표현 표시, 회사에 보낼 질문 초안 작성.\n"
+        "- **결론은 감사인**이 내립니다. AI 결과는 감사인이 확인하기 전까지 초안입니다."),
+    "selection": (
+        "선별 · 참고 목록 · 단독 기준 · 점수",
+        "**선별** = 반드시 회사에 질의하고 검토할 전표. 질문 초안을 만듭니다.\n"
+        "**참고 목록** = 약한 신호(1~2점)만 있어 이번에는 질의하지 않는 전표. 버리지 않고 조서에 남겨 "
+        "'봤지만 질의 대상에서 뺐다'는 판단 근거로 씁니다.\n\n"
+        "**판정 규칙** — 아래 둘 중 하나면 선별, 둘 다 아니고 점수가 1점 이상이면 참고 목록\n"
+        "1. **단독 기준**에 하나라도 해당 (그 자체로 위험이 큰 기준: 입력자=승인자, 퇴사자 ID, 임원 직접 입력 등 11개)\n"
+        "2. **점수 3점 이상** — 걸린 기준의 가중치(1~3점)를 더한 값\n\n"
+        "예) 주말 입력(1) + 라운드 금액(1) = 2점 → 참고 목록 / 여기에 심야 입력(1)까지 = 3점 → 선별\n"
+        "예) 입력이 드문 사용자(2점)만 → 2점이지만 단독 기준이므로 선별\n\n"
+        "가중치·단독 기준·3점은 통계로 정한 값이 아니라 **감사인 판단**입니다. `config.py`에서 조정하고 '선별 기준표'에 기록됩니다."),
+    "must_check": (
+        "위험 종류 — ⚠ 통제 우회·유용 의심(장미색) vs 이상 패턴(하얀색)",
+        "**선별**은 '질의할지'를, **위험 종류**는 '무엇부터 볼지'를 정합니다. 기준이 서로 다릅니다.\n"
+        "- **점수** = 이상한 신호가 **몇 개나 겹쳤나**\n"
+        "- **위험 종류** = 신호가 **어떤 성격인가** (점수와 상관없음)\n\n"
+        "**⚠ 통제 우회·유용 의심 (장미색, 먼저 검토)** — 사실이면 그 자체로 통제가 뚫린 신호. 하나만 있어도 설명이 필요합니다.\n"
+        "  - 입력자=승인자 또는 미승인 (혼자 처리) · 퇴사자·권한 없는 ID · 임원 직접 입력 (통제를 무시할 수 있는 사람) · 기말 매출 후 기초 역분개\n"
+        "  - AI가 적요에서 '사적 사용 의심'(자산 유용) 또는 '의심 표현'(예: 구두 승인으로 우선 집행)으로 본 전표\n\n"
+        "**이상 패턴 (하얀색, 그다음 점수 순)** — 늦은 입력·라운드 금액·고액처럼 이상해 보이지만 정상적인 이유가 흔한 신호가 겹친 것\n"
+        "**적요 이상 (하얀색)** — 기준에는 안 걸렸지만 AI가 적요에서 계정 불일치·성격 불명확을 본 것\n\n"
+        "예) 가게 POS로 치면 — '마감 2시간 뒤 입력 + 금액 딱 10만 원 + 평소 안 하던 직원' (신호 3개)은 '늦게 몰아서 정리'로 흔히 설명되지만, "
+        "'그만둔 알바 계정으로 환불 처리' (신호 1개)는 누가 그 계정을 썼는지부터 확인해야 합니다.\n\n"
+        "목록·표 순서: **⚠ 통제 우회·유용 의심 → 점수 높은 순 → 금액 큰 순**. "
+        "기준은 감사인 판단이며 `config.py`의 MUST_CHECK_RULES·MUST_CHECK_NARRATIVE 에서 조정합니다 (KSA 240 경영진 통제 무시·자산 유용 위험).\n"
+        "참고 목록에는 장미색이 없습니다 — 이 기준들은 모두 단독 기준이라 걸리면 무조건 선별되기 때문입니다."),
+    "narrative": (
+        "AI 적요 검토",
+        "수기 전표의 적요를 AI가 읽고, 계정과 맞지 않거나 사적 사용이 의심되는 표현을 표시합니다.\n"
+        "- AI에는 적요와 계정 이름만 보내고, **거래처·사람 이름은 가립니다** ([거래처], [인물]).\n"
+        "- AI가 인용한 문구가 실제 적요에 있는지는 **Python이 대조**합니다. 맞지 않으면 '확인 불가'로 남겨 사람이 직접 봅니다.\n"
+        "- 이 목록은 '의심 후보'입니다. 기준 선별에 안 걸렸어도 여기 있으면 질의 대상에 들어갑니다."),
+    "inquiry": (
+        "질의 검토 — 화면 읽는 법",
+        "전표 하나를 고르면 위에서부터 차례로 나옵니다.\n"
+        "1. **① 왜 묻나 (회색 · 내부용)** — 선별 이유와 AI 판단. 감사인만 봅니다. "
+        "회사에 선별 기준을 알리면 다음 감사에서 회사가 기준을 피해 갈 수 있으므로 (예측 불가능성) 회사 문장에는 쓰지 않습니다.\n"
+        "2. **② 회사에 보낼 문안 (파랑)** — AI 초안. 숫자·날짜는 AI가 아니라 Python이 장부에서 채웁니다.\n"
+        "3. **③ 감사인이 할 일 (노랑)** — 검토 결과·회신·결론을 입력하고 저장합니다. 저장하면 조서에도 들어갑니다.\n\n"
+        "회사 발송 파일에는 '발송'·'수정 후 발송'으로 저장한 전표의 문안과 요청 증빙만 들어갑니다."),
+    "reconcile": (
+        "완전성 대사",
+        "분석한 분개장이 회사 시산표와 맞는지 먼저 확인합니다 (일부 전표가 빠진 자료로 테스트하면 결과를 믿을 수 없음).\n"
+        "하나라도 FAIL 이면 선별을 진행하지 않습니다. WARN 은 확인이 필요하지만 진행은 하는 항목입니다."),
+}
+
+# 선별 기준의 뜻 (전표 상세에서 기준마다 보여 줌)
+RULE_HELP = {
+    "R01": "결산일(12/31) 이후에 입력된 당기 전표. 결산 조정이 몰리는 시기라 임의 조정 위험",
+    "R02": "주말·공휴일에 입력. 통제가 느슨한 시간",
+    "R03": "밤 10시~아침 6시 입력. 통제가 느슨한 시간",
+    "R04": "1천만 원 단위로 딱 떨어지는 금액. 실제 거래보다 추정·임의 금액일 가능성",
+    "R05": "입력한 사람이 직접 승인했거나 승인이 없음. 직무분리 실패",
+    "R06": "매출의 상대계정이 외상매출금·예금 등 평소 조합이 아님. 가공 매출 패턴",
+    "R07": "1년에 수기 전표를 몇 건만 입력하는 사용자. 평소 업무가 아닌 입력",
+    "R08": "수행중요성을 넘는 고액 전표",
+    "R09": "적요가 없거나 너무 짧아 거래를 알 수 없음",
+    "R10": "기말에 매출을 올리고 다음 해 초에 취소. 매출 부풀리기 패턴",
+    "R11": "전기일보다 30일 이상 늦게 입력 (과거 날짜로 소급)",
+    "R12": "기말 마지막 3일에 1억 원 이상",
+    "R13": "승인 한도의 95~100%. 상위 승인을 피하려는 금액일 가능성",
+    "R14": "같은 금액·계정·거래처의 전표가 또 있음",
+    "R15": "끝자리가 같은 숫자로 반복되는 금액 (예: 7,777,000)",
+    "R16": "퇴사자 ID이거나 승인 권한이 없는 사람이 승인",
+    "R17": "CFO·재무부장이 직접 입력. 경영진은 통제를 무시할 수 있는 위치",
+    "R18": "사람이 직접 입력한 전표 (점수 없음, 표시용)",
+    "R19": "가지급금·가수금·잡이익·잡손실 등 내용이 불분명한 계정",
+    "R20": "대손충당금·재고평가충당금 등 판단이 들어가는 추정 계정",
+    "R21": "특수관계자와의 거래. 거래 조건이 왜곡될 위험",
+    "R22": "등록한 지 30일 안 된 거래처와 1천만 원 이상 거래. 가공 거래처 위험",
+    "R23": "첫 자리 숫자 분포가 벤포드 법칙에서 크게 벗어난 계정의 전표",
+}
+
+# 화면·조서의 '감사인이 할 일' (노란 상자)
+TODO = {
+    "inquiry": "⚠ 통제 우회·유용 의심 전표부터 ①을 읽고, ② 문안을 확인·수정한 뒤 ③ 검토 결과를 저장하세요.",
+    "selection": "선별 기준표의 가중치·단독 기준이 이번 감사의 위험평가와 맞는지 확인하고, 참고 목록을 훑어 질의가 필요한 전표가 없는지 보세요.",
+    "narrative": "AI 의심은 후보일 뿐입니다. 의심이 타당한지는 감사인이 판단하고, '확인 불가' 전표는 적요를 직접 읽으세요.",
+    "reconcile": "완전성 대사가 PASS 인지, WARN 항목의 사유가 설명되는지 확인하세요.",
+}
+
+# 위험 종류 (검토 우선순위의 근거 — 점수와 별개)
+RISK_COL = "위험 종류"
+REASON_COL = "통제 우회·유용 근거"
+OVERRIDE = "⚠ 통제 우회·유용 의심"   # 사실이면 그 자체로 통제가 뚫린 신호 → 먼저 검토 (장미색)
+PATTERN = "이상 패턴"               # 정상 설명이 흔한 신호가 겹친 것 → 그다음 (점수 순)
+NARR = "적요 이상"                  # 기준에는 안 걸리고 AI가 적요에서 본 이상 (계정 불일치·성격 불명확)
+
 ENTRY_COLS = ["전표번호", "전기일", "입력일시", "입력자", "승인자", "구분", "금액", "적요"]
 
 
@@ -54,6 +150,8 @@ def load_inputs(narrative_prompt=DEFAULT_NARRATIVE_PROMPT, inquiry_prompt=DEFAUL
     inputs["result"], inputs["info"] = apply_rules(entries, lines, load_users(), load_counterparties())
     inputs["narrative"] = _read_csv(narrative_review.result_path(narrative_prompt))
     inputs["inquiries"] = _read_csv(inquiry_drafter.result_path(inquiry_prompt))
+    inputs["decisions"] = load_decisions()
+    inputs["users"], inputs["counterparties"] = load_users(), load_counterparties()
     return inputs
 
 
@@ -83,7 +181,7 @@ def overview_table(inputs):
         ("질의 대상", NO_DATA if inputs["inquiries"] is None else len(inputs["inquiries"])),
         ("주의", "AI 결과는 감사인이 확인하기 전까지 초안이다. 결론은 감사인이 내린다."),
     ]
-    return pd.DataFrame(rows, columns=["항목", "값"])
+    return pd.DataFrame([(k, _text(v)) for k, v in rows], columns=["항목", "값"])
 
 
 def reconcile_table(inputs):
@@ -118,7 +216,12 @@ def settings_table():
         ("신규 거래처 (등록 후 일수 / 최소 금액)", f"{config.NEW_COUNTERPARTY_DAYS}일 / {config.NEW_COUNTERPARTY_MIN_AMOUNT:,.0f}"),
         ("벤포드 (최소 줄 수 / Z / MAD)", f"{config.BENFORD_MIN_LINES} / {config.BENFORD_Z} / {config.BENFORD_MAD}"),
     ]
-    return pd.DataFrame(rows, columns=["설정", "값"])
+    return pd.DataFrame([(k, _text(v)) for k, v in rows], columns=["설정", "값"])
+
+
+def _text(v):
+    """'값' 열은 숫자·문자가 섞여 있어 글자로 통일 (화면 표가 한 열에 한 종류만 받음). 큰 수는 쉼표."""
+    return f"{v:,}" if isinstance(v, int) and not isinstance(v, bool) else str(v)
 
 
 def _entry_cols(df):
@@ -130,6 +233,30 @@ def _entry_cols(df):
     return out.reset_index(drop=True)
 
 
+def must_check_reason(rule_codes, narrative_category=""):
+    """통제 우회·유용 근거 (해당 없으면 빈 문자열). 기준은 config.MUST_CHECK_* (감사인 판단)."""
+    reasons = [RULE_NAMES[r] for r in rule_codes if r in config.MUST_CHECK_RULES]
+    if narrative_category in config.MUST_CHECK_NARRATIVE:
+        reasons.append(f"AI: {narrative_category}")
+    return " / ".join(reasons)
+
+
+def risk_type(reason, rule_based=True):
+    """위험 종류: 통제 우회·유용 근거가 있으면 OVERRIDE, 없으면 기준으로 걸렸는지에 따라 PATTERN / NARR."""
+    if reason:
+        return OVERRIDE
+    return PATTERN if rule_based else NARR
+
+
+def priority_sort(df):
+    """검토 순서: ⚠ 통제 우회·유용 의심 먼저 → 그 안에서 점수 높은 순 → 금액 큰 순.
+    점수(신호가 얼마나 많나)와 위험 종류(신호가 어떤 성격인가)는 기준이 달라서,
+    3점짜리 '권한 없는 ID' 전표가 8점짜리 패턴 위험 전표보다 먼저 와야 한다."""
+    key = pd.DataFrame({"m": df[RISK_COL] == OVERRIDE, "s": df["점수"], "a": df["금액"]}, index=df.index)
+    order = key.sort_values(["m", "s", "a"], ascending=[False, False, False]).index
+    return df.loc[order].reset_index(drop=True)
+
+
 def _rule_names(codes):
     return " / ".join(RULE_NAMES[c] for c in codes)
 
@@ -138,11 +265,14 @@ def selection_table(result, reference=False):
     """선별 목록(reference=False) 또는 참고 목록(True)."""
     df = result[result["reference"]] if reference else result[result["selected"]]
     out = _entry_cols(df)
+    reasons = df["rules"].map(must_check_reason).values
+    out.insert(1, RISK_COL, [risk_type(r) for r in reasons])
+    out.insert(2, "점수", df["score"].values)
+    out.insert(3, REASON_COL, reasons)
     out["걸린 기준"] = df["rules"].map(_rule_names).values
-    out["점수"] = df["score"].values
     if not reference:
         out["선별 사유"] = df["selection_reason"].values
-    return out
+    return priority_sort(out)
 
 
 def narrative_flags(narrative):
@@ -157,7 +287,11 @@ def narrative_table(narrative, result):
     df = narrative[(narrative["status"] != "유효") | (narrative["category"] != "정상")].copy()
     selected = set(result.loc[result["selected"], "je_id"])
     return pd.DataFrame({
-        "전표번호": df["je_id"], "적요": df["description"],
+        "전표번호": df["je_id"],
+        RISK_COL: [risk_type(must_check_reason([], c) if st == "유효" else "", rule_based=False)
+                   for c, st in zip(df["category"], df["status"])],
+        REASON_COL: [must_check_reason([], c) if st == "유효" else "" for c, st in zip(df["category"], df["status"])],
+        "적요": df["description"],
         "AI 분류": df["category"].where(df["status"] == "유효", "확인 불가"),
         "AI 인용 문구": df["quote"], "AI 제시 계정": df["expected_account"], "AI 판단 이유": df["reason"],
         "확신도": df["confidence"], "검증 메모": df["check_note"],
@@ -181,6 +315,13 @@ def inquiry_table(inquiries, narrative, result, masker=None):
         return flags.at[j, col] if j in flags.index else ""
 
     out = pd.DataFrame({"전표번호": q["je_id"]})
+    rules_of = result.set_index("je_id")["rules"]
+    reasons = [must_check_reason(rules_of.get(j, []), cat) for j, cat in zip(q["je_id"], q["narrative_category"])]
+    rule_based = [bool(c) for c in q["criteria"]]                   # 기준에 하나라도 걸렸나 (아니면 AI 적요 의심만)
+    out[RISK_COL] = [risk_type(r, b) for r, b in zip(reasons, rule_based)]
+    score_of = result.set_index("je_id")["score"]
+    out["점수"] = [int(score_of.get(j, 0)) for j in q["je_id"]]     # AI 적요 의심만인 전표는 0점일 수 있음
+    out[REASON_COL] = reasons
     out = out.merge(_entry_cols(result[result["je_id"].isin(set(q["je_id"]))]), on="전표번호", how="left")
     # --- 감사인 전용 ---
     out["선별 기준"] = q["criteria"].values
@@ -209,7 +350,59 @@ def inquiry_table(inquiries, narrative, result, masker=None):
     # --- 감사인 작성 (빈 칸) ---
     for c in AUDITOR_INPUT_COLS:
         out[c] = ""
+    return priority_sort(out)
+
+
+# ===== 감사인 입력 저장 (화면 ↔ 조서 연결) =====
+def decisions_path():
+    return narrative_review.OUTPUT / f"review_decisions_{config.DATA_DIR}.csv"
+
+
+def load_decisions():
+    path = decisions_path()
+    if not path.exists():
+        return pd.DataFrame(columns=["전표번호"] + AUDITOR_INPUT_COLS + ["저장 시각"])
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
+def save_decision(je_id, values):
+    """전표 하나의 감사인 입력을 저장 (같은 전표가 있으면 덮어씀). 회사 원자료는 건드리지 않는다."""
+    d = load_decisions()
+    row = {"전표번호": je_id, **{c: values.get(c, "") for c in AUDITOR_INPUT_COLS},
+           "저장 시각": datetime.now().isoformat(timespec="seconds")}
+    d = pd.concat([d[d["전표번호"] != je_id], pd.DataFrame([row])], ignore_index=True)
+    decisions_path().parent.mkdir(exist_ok=True)
+    d.to_csv(decisions_path(), index=False, encoding="utf-8-sig")
+    return d
+
+
+def apply_decisions(review, decisions):
+    """질의 검토표의 노란 칸(감사인 작성)을 저장된 입력으로 채운다."""
+    if decisions is None or not len(decisions) or "전표번호" not in review.columns:
+        return review
+    out = review.copy()
+    d = decisions.set_index("전표번호")
+    for c in AUDITOR_INPUT_COLS:
+        out[c] = out["전표번호"].map(lambda j: d.at[j, c] if j in d.index else "")
     return out
+
+
+SEND_OK = ("발송", "수정 후 발송")
+
+
+def final_text(row):
+    """회사에 실제로 나갈 문장: 수정 문안이 있으면 그것, 없으면 AI 초안."""
+    edited = str(row.get("수정 문안", "") or "").strip()
+    return edited or row["회사 발송 문안"]
+
+
+def send_blocker(row):
+    """보내면 안 되는 이유 (없으면 빈 문자열). 화면·내보내기에서 같이 쓴다."""
+    if row.get("검토 결과", "") not in SEND_OK:
+        return "감사인 검토 전" if not row.get("검토 결과") else "보류"
+    if final_text(row).startswith("["):
+        return "직접 작성·이름 복원이 필요한 초안을 수정하지 않음"
+    return ""
 
 
 def client_export(review):
@@ -217,11 +410,71 @@ def client_export(review):
 
     감사인 전용 칸을 '빼는' 방식이 아니라 회사 발송 칸만 '고르는' 방식이다.
     → 나중에 감사인 전용 칸을 새로 추가해도 실수로 회사에 나가지 않는다.
-    검토 결과가 '보류'인 전표는 빼고, '수정 문안'이 있으면 그 문안을 보낸다.
+    감사인이 '발송' 또는 '수정 후 발송'으로 검토한 전표만 넣는다 (미검토·보류는 빠짐).
+    '수정 문안'이 있으면 그 문안을 보낸다. 직접 작성 필요·이름 복원 필요 초안을 고치지 않았으면 뺀다.
     """
-    out = review.copy()
-    if "검토 결과" in out.columns:
-        out = out[out["검토 결과"] != "보류"]
-        edited = out["수정 문안"].fillna("").str.strip()
-        out["회사 발송 문안"] = edited.where(edited != "", out["회사 발송 문안"])
+    rows = [r for _, r in review.iterrows() if not send_blocker(r)]
+    out = pd.DataFrame(rows, columns=review.columns)
+    out["회사 발송 문안"] = [final_text(r) for _, r in out.iterrows()]
     return out[["전표번호"] + CLIENT_COLS].reset_index(drop=True)
+
+
+# ===== 전표 상세 (화면에서 표의 줄을 누르면 보여 줌) =====
+def entry_detail(je_id, inputs):
+    """전표 하나를 파고들 때 필요한 것을 한 번에: 분개 줄, 걸린 기준과 뜻, 위험 종류, 입력자·승인자."""
+    result, lines = inputs["result"], inputs["lines"]
+    users = inputs["users"].set_index("user_id")
+    cp_name = inputs["counterparties"].set_index("counterparty_id")["name"]
+    e = result.set_index("je_id").loc[je_id]
+
+    g = lines[lines["je_id"] == je_id]
+    journal = pd.DataFrame({
+        "계정코드": g["account_code"], "계정명": g["account_name"],
+        "차변": g["debit"], "대변": g["credit"],
+        "거래처": g["counterparty_id"].map(lambda c: cp_name.get(c, "") if c else ""),
+    }).reset_index(drop=True)
+
+    rules = pd.DataFrame([{
+        "코드": c, "기준": RULE_NAMES[c], "뜻": RULE_HELP.get(c, ""),
+        "가중치": config.RULE_WEIGHTS.get(c, 0), "단독 기준": "예" if c in config.STANDALONE_RULES else "",
+        "위험 종류": OVERRIDE if c in config.MUST_CHECK_RULES else "",
+    } for c in e["rules"]], columns=["코드", "기준", "뜻", "가중치", "단독 기준", "위험 종류"])
+
+    # AI 적요 판단 (있으면)
+    ai = None
+    if inputs["narrative"] is not None:
+        f = narrative_flags(inputs["narrative"])
+        f = f[f["je_id"] == je_id]
+        if len(f):
+            ai = f.iloc[0][["category", "quote", "expected_account", "reason"]].to_dict()
+    reason = must_check_reason(e["rules"], (ai or {}).get("category", ""))
+    status = ("선별" if e["selected"] else "참고 목록" if e["reference"] else "기준 해당 없음") + \
+             (" + AI 적요 의심" if ai else "")
+
+    fy = result[result["population"] == "당기"]
+    def person(uid, role):
+        u = users.loc[uid] if uid in users.index else None
+        mine = fy[fy["preparer_id"] == uid]
+        leave = "" if u is None or pd.isna(u["leave_date"]) else str(pd.Timestamp(u["leave_date"]).date())
+        return {
+            "역할": role, "ID": uid, "이름": "데이터 없음" if u is None else u["name"],
+            "직위": "" if u is None else u["position"], "권한": "" if u is None else u["role"],
+            "퇴사일": leave,
+            "올해 입력 전표": len(mine), "그중 수기": int((mine["source"] == "수기").sum()),
+            "그중 선별": int(mine["selected"].sum()),
+            "올해 승인 전표": int((fy["approver_id"] == uid).sum()),
+            "선별된 입력 전표": list(mine.loc[mine["selected"], "je_id"]),
+        }
+    people = [person(e["preparer_id"], "입력자")]
+    # 퇴사일 이후에 입력·승인했으면 상세 화면에서 바로 보이게
+    entered = pd.Timestamp(e["entry_datetime"]).date()
+    if e["approver_id"] and e["approver_id"] != e["preparer_id"]:
+        people.append(person(e["approver_id"], "승인자"))
+    elif e["approver_id"] == e["preparer_id"]:
+        people[0]["역할"] = "입력자 = 승인자"
+    for p in people:
+        p["주의"] = f"퇴사일({p['퇴사일']}) 이후 {entered}에 처리" if p["퇴사일"] and str(entered) > p["퇴사일"] else ""
+
+    return {"je_id": je_id, "entry": e, "status": status, "score": int(e["score"]),
+            "risk": risk_type(reason, bool(e["rules"])) if (e["rules"] or ai) else "",
+            "reason": reason, "journal": journal, "rules": rules, "ai": ai, "people": people}

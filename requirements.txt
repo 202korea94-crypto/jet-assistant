@@ -4,3 +4,4 @@ openpyxl>=3.1        # Excel 감사조서
 openai>=1.40         # 적요 검토·질의 문안 에이전트 (나중 단계)
 python-dotenv>=1.0   # .env 에서 API 키 읽기
 pytest>=8.0          # 자동 테스트
+streamlit>=1.40     # 질의 검토 화면 (app.py)

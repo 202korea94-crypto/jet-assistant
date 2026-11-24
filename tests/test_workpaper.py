@@ -63,6 +63,7 @@ def test_columns_are_grouped_in_order():
 def test_client_export_has_no_auditor_only_columns():
     t = _table()
     t.loc[t["전표번호"] == "JE2", "검토 결과"] = "보류"
+    t.loc[t["전표번호"] == "JE1", "검토 결과"] = "수정 후 발송"
     t.loc[t["전표번호"] == "JE1", "수정 문안"] = "수정한 문장"
     out = V.client_export(t)
     assert list(out.columns) == ["전표번호"] + V.CLIENT_COLS
@@ -85,4 +86,69 @@ def test_workbook_stops_after_reconcile_failure():
               "narrative_prompt": "n3", "inquiry_prompt": "q3",
               "result": None, "info": None, "narrative": None, "inquiries": None, "masker": None}
     wb = build_workbook(inputs)
-    assert wb.sheetnames == ["1 개요", "2 완전성 대사"]
+    assert wb.sheetnames == ["0 읽는 법", "1 개요", "2 완전성 대사"]
+
+
+def test_unreviewed_or_unfixed_drafts_are_not_exported():
+    """감사인이 검토하지 않은 문안, '[직접 작성 필요]'를 고치지 않은 문안은 회사로 나가지 않는다."""
+    t = _table()
+    assert V.client_export(t).empty                          # 둘 다 미검토
+    t["검토 결과"] = "발송"
+    out = V.client_export(t)
+    assert list(out["전표번호"]) == ["JE1"]                  # JE2 는 직접 작성 필요인데 수정 안 함
+    t.loc[t["전표번호"] == "JE2", "수정 문안"] = "직접 쓴 질문"
+    assert list(V.client_export(t)["전표번호"]) == ["JE2", "JE1"]     # 우선순위 순서 (JE2 통제 우회·유용 의심)
+
+
+def test_decisions_round_trip(tmp_path, monkeypatch):
+    """화면에서 저장한 입력이 조서 노란 칸으로 들어간다."""
+    import narrative_review
+    monkeypatch.setattr(narrative_review, "OUTPUT", tmp_path)
+    V.save_decision("JE1", {"검토 결과": "발송", "검토자": "김감사"})
+    V.save_decision("JE1", {"검토 결과": "보류", "검토자": "김감사"})     # 같은 전표 → 덮어씀
+    d = V.load_decisions()
+    assert len(d) == 1 and d.at[0, "검토 결과"] == "보류"
+    t = V.apply_decisions(_table(), d).set_index("전표번호")
+    assert t.at["JE1", "검토 결과"] == "보류" and t.at["JE2", "검토 결과"] == ""
+
+
+def test_must_check_reason():
+    """통제 우회·유용 근거 = 경영진 통제 무시·권한 관련 기준 또는 AI 사적 사용 의심 (config.MUST_CHECK_*)."""
+    assert V.must_check_reason(["R04", "R17"]) == "임원 직접 입력"
+    assert V.must_check_reason(["R04"]) == ""
+    assert V.must_check_reason([], "사적 사용 의심") == "AI: 사적 사용 의심"
+    assert V.must_check_reason([], "계정 불일치") == ""
+    t = _table().set_index("전표번호")
+    assert t.at["JE2", V.REASON_COL] == "입력자=승인자 또는 미승인"
+    assert t.at["JE2", V.RISK_COL] == V.OVERRIDE
+    assert t.at["JE1", V.RISK_COL] == V.NARR          # 기준 없음 + AI 계정 불일치
+
+
+def test_priority_order_must_check_before_score():
+    """통제 우회·유용 의심(3점)이 이상 패턴 고점수(8점)보다 먼저 온다."""
+    df = pd.DataFrame({"전표번호": ["A", "B", "C"], V.RISK_COL: [V.PATTERN, V.OVERRIDE, V.PATTERN],
+                       "점수": [8, 3, 5], "금액": [1, 1, 100]})
+    assert list(V.priority_sort(df)["전표번호"]) == ["B", "A", "C"]
+    assert list(_table()["전표번호"]) == ["JE2", "JE1"]          # JE2 는 입력자=승인자 → 먼저
+
+
+def test_entry_detail_shows_people_and_rule_meaning():
+    """전표 상세: 분개 줄, 기준의 뜻, 위험 종류, 입력자·승인자(퇴사 후 처리 경고)."""
+    result = _result().assign(population="당기", posting_date=["2025-03-06", "2025-12-31"])
+    result.loc[1, "rules"] = ["R16"]                       # JE2: 권한 없는 ID
+    result.loc[1, ["preparer_id", "approver_id"]] = ["U09", "U05"]
+    lines = pd.DataFrame({"je_id": ["JE2", "JE2"], "account_code": ["831", "253"],
+                          "account_name": ["지급수수료", "미지급금"], "debit": [5, 0], "credit": [0, 5],
+                          "counterparty_id": ["C1", ""]})
+    users = pd.DataFrame({"user_id": ["U09", "U05"], "name": ["오퇴사", "정팀장"], "position": ["회계 담당", "회계팀장"],
+                          "role": ["입력", "입력·승인"], "hire_date": [None, None],
+                          "leave_date": [pd.Timestamp("2025-06-30"), pd.NaT]})
+    cps = pd.DataFrame({"counterparty_id": ["C1"], "name": ["(주)가나"]})
+    inputs = {"result": result, "lines": lines, "users": users, "counterparties": cps, "narrative": None}
+    d = V.entry_detail("JE2", inputs)
+    assert d["risk"] == V.OVERRIDE and d["reason"] == "퇴사자·권한 없는 ID"
+    assert list(d["journal"]["거래처"]) == ["(주)가나", ""]
+    assert d["rules"].at[0, "뜻"].startswith("퇴사자 ID")
+    preparer, approver = d["people"]
+    assert preparer["이름"] == "오퇴사" and "퇴사일(2025-06-30) 이후" in preparer["주의"]
+    assert approver["역할"] == "승인자" and approver["주의"] == ""
