@@ -46,3 +46,45 @@ class Masker:
                 count += text.count(name)
                 text = text.replace(name, "[인물]")
         return text, count
+
+
+MASK_TOKENS = ("[거래처]", "[인물]")
+
+
+def _names_in(text, masker):
+    """원래 적요에 들어 있던 이름을 가린 표시별로 모은다 (중복 제거)."""
+    found = {"[거래처]": [], "[인물]": []}
+    rest = text
+    for name in masker.counterparties:
+        if name in rest:
+            found["[거래처]"].append(name)
+            rest = rest.replace(name, "\x00")   # 공백으로 지우면 "(주) 구매"가 회사명 패턴에 다시 걸림
+    found["[거래처]"] += [m.group(0) for m in COMPANY_PATTERN.finditer(rest)]
+    for name in masker.people:
+        if name in rest:
+            found["[인물]"].append(name)
+    return {k: list(dict.fromkeys(v)) for k, v in found.items()}
+
+
+def unmask(text, original, masker):
+    """회사에 보낼 문장에서 가린 표시를 원래 이름으로 되돌린다.
+
+    왜 필요한가?
+      이름 가리기는 'AI에 보낼 때'만 필요하다. AI가 적요를 인용하면 "[거래처] 자금 대여"처럼
+      가린 표시가 문장에 남는데, 회사는 이 표시를 이해할 수 없다.
+    어떻게?
+      1) AI가 적요를 통째로 인용했으면 → 가린 적요를 원래 적요로 바꾼다 (가장 확실)
+      2) 남은 표시는 원래 적요에 그 종류의 이름이 하나뿐일 때만 바꾼다
+         (둘 이상이면 어느 이름인지 알 수 없으므로 바꾸지 않고 남긴다 → 감사인이 직접 수정)
+    반환: (되돌린 문장, 남은 표시 수)
+    """
+    if not text or not original:
+        return text, sum(text.count(t) for t in MASK_TOKENS) if text else 0
+    masked_original, _ = masker.mask(original)
+    if masked_original != original and masked_original in text:
+        text = text.replace(masked_original, original)
+    names = _names_in(original, masker)
+    for token in MASK_TOKENS:
+        if token in text and len(names[token]) == 1:
+            text = text.replace(token, names[token][0])
+    return text, sum(text.count(t) for t in MASK_TOKENS)

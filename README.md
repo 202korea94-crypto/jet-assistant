@@ -26,7 +26,9 @@
 - [x] 지침서 n3 — 두 번째 평가용 데이터에서 숨긴 이상 7/7, 오탐 5건 / 정상 1,105건 (n2: 6/7, 5건) — `docs/EXPERIMENT_LOG.md`
 - [x] 질의 문안 에이전트 (`inquiry_drafter.py`) — AI는 문장만, 숫자는 Python이 채움 (자리표시자 밖 숫자·기준 누락·단정 표현 차단)
 - [x] 질의 문안 q3 — 선별 기준 이름 대신 "물어볼 사실"만 AI에 보내 감사 절차 노출 30건(q1) → 14건(q2) → 0건(q3) — `docs/EXPERIMENT_LOG.md` 5장
-- [ ] Excel 감사조서
+- [x] 회사 발송 문안의 가린 이름 복원 — AI용으로 가린 `[거래처]`가 회사 문장에 남던 문제 (9건) 수정
+- [x] Excel 감사조서 (`workpaper.py`) — 질의 시트 한 줄에 "왜 묻나(감사인 전용) → 회사 발송 문안 → 감사인 판단"을 색으로 구분
+- [ ] 질의 검토 화면 (Streamlit) — 설계: `docs/SCREEN_DESIGN.md`, 표는 조서와 같은 `review_view.py` 사용
 
 ## 선별 방식 (감사인 판단 — `config.py`)
 - **단독 기준**: 그 자체로 위험이 큰 기준(입력자=승인자, 드문 매출 계정 조합, 기초 역분개, 소급 입력, 승인 한도 바로 아래, 중복, 입력이 드문 사용자 등)은 하나만 걸려도 선별
@@ -56,4 +58,7 @@ python evaluate.py --narrative --prompt n2 --data data_test
 python inquiry_drafter.py --data data_test2 --max-batches 1   # 기본 지침서 q3
 python inquiry_drafter.py --data data_test2
 python evaluate.py --data data_test2 --inquiry q3            # 초안 수·노출 표현 수
+
+# 감사조서 (AI 호출 없음) → output/JET_workpaper_data_test2.xlsx
+python workpaper.py --data data_test2
 ```

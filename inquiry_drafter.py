@@ -42,7 +42,7 @@ from dotenv import load_dotenv
 import config
 from jet_rules import apply_rules, RULE_NAMES
 from ledger_data import load_lines, load_users, load_counterparties, to_entries
-from masking import Masker
+from masking import Masker, unmask
 from narrative_review import result_path as narrative_result_path, is_blank
 from prompts import (INQUIRY_PROMPTS, DEFAULT_INQUIRY_PROMPT, DEFAULT_NARRATIVE_PROMPT, REQUIRES_LEAK_CHECK,
                      TOPIC_PROMPTS)
@@ -181,12 +181,17 @@ def validate(item, sent, prompt_name="q1"):
     return True, ""
 
 
-def fill(question, entry):
-    """검사를 통과한 질문에 실제 값을 채운다 (값은 분개장에서 Python 이 가져옴)."""
+def fill(question, entry, masker=None):
+    """검사를 통과한 질문에 실제 값을 채운다 (값은 분개장에서 Python 이 가져옴).
+
+    masker 를 주면 AI가 인용한 '[거래처]' 같은 가린 표시도 원래 이름으로 되돌린다 (회사에 보낼 문장이므로).
+    """
     values = {"{전표번호}": entry["je_id"], "{금액}": f"{int(entry['amount']):,}원",
               "{전기일}": str(entry["posting_date"]), "{입력일}": str(entry["entry_date"])}
     for k, v in values.items():
         question = question.replace(k, v)
+    if masker is not None:
+        question, _ = unmask(question, entry["description"], masker)
     return question
 
 
@@ -263,7 +268,7 @@ def run(prompt_name=DEFAULT_INQUIRY_PROMPT, narrative_prompt=DEFAULT_NARRATIVE_P
                          "narrative_category": (flags.get(t["je_id"]) or {}).get("category", ""),
                          "topics": " / ".join(t["topics"]),
                          "status": r["status"], "question": r["question"],
-                         "question_filled": fill(r["question"], t) if r["status"] == "초안" else "",
+                         "question_filled": fill(r["question"], t, masker) if r["status"] == "초안" else "",
                          "requested_evidence": ", ".join(r["requested_evidence"]) if isinstance(r["requested_evidence"], list) else "",
                          "covers": " / ".join(r["covers"]) if isinstance(r["covers"], list) else "",
                          "check_note": r["check_note"], "prompt": prompt_name, "model": config.LLM_MODEL,

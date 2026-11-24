@@ -175,3 +175,25 @@ def test_to_topics_merges_overlapping_topics():
     assert to_topics(["R06", "R09"], None) == ["이 계정으로 처리한 사유와 거래 내용"]
     # 아무 기준이 없어도 기본 주제는 남음
     assert to_topics([], None) == ["거래 내용"]
+
+
+def test_fill_restores_masked_names_for_client():
+    """q3 결과를 읽다 발견: 회사에 보낼 문장에 '[거래처]'가 남아 있었음."""
+    from masking import Masker
+    masker = Masker(["(주)태광메카"], ["김민수"])   # 실제 거래처 목록처럼 (주) 포함
+    entry = {"je_id": "JE1", "amount": 1000, "posting_date": "2025-03-06", "entry_date": "2025-03-06",
+             "description": "(주)태광메카 구매 담당자 회식비 지원"}
+    # AI가 가린 적요를 통째로 인용한 경우 → 원래 적요로
+    q = Q.fill("{전표번호} 전표의 '[거래처] 구매 담당자 회식비 지원' 거래 내용을 알려 주세요.", entry, masker)
+    assert "[거래처]" not in q and "(주)태광메카 구매 담당자 회식비 지원" in q
+    # 일부만 인용해도 이름이 하나뿐이면 되돌림
+    q = Q.fill("[거래처]와의 거래 조건을 알려 주세요.", entry, masker)
+    assert "[거래처]" not in q
+
+
+def test_unmask_leaves_token_when_ambiguous():
+    """거래처가 둘이면 어느 이름인지 알 수 없으므로 바꾸지 않고 남긴다 (감사인이 직접 수정)."""
+    from masking import Masker, unmask
+    masker = Masker(["한빛", "태광"], [])
+    text, left = unmask("[거래처] 관련 거래를 설명해 주세요.", "한빛 태광 공동 구매", masker)
+    assert left == 1
